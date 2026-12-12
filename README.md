@@ -1,2 +1,0 @@
-# SmartCity
-Smart City Cartagena

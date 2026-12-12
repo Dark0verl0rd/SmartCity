@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smart City Cartagena - Centro de control (prototipo)</title>
+<!--
+  SMART CITY CARTAGENA - PROTOTIPO DE CLASE
+  ------------------------------------------------------------------
+  CÓMO USARLO: guarde este archivo y ábralo con doble clic en el navegador.
+  No necesita instalar nada ni tener internet.
+
+  CÓMO ESTÁ ORGANIZADO (todo en este mismo archivo):
+    1. CSS ........ colores y estilos (arriba, dentro de <style>)
+    2. DATOS ...... objeto S con la información simulada de cada idea
+    3. SIMULACIÓN . función simular(): cada 2 segundos inventa lecturas de sensores
+    4. MÓDULOS .... un bloque por idea (1 a 10) con su pantalla
+    5. NAVEGACIÓN . menú lateral, pantalla de inicio y reloj (tick)
+
+  PARA CONECTAR SENSORES REALES: reemplace el contenido de simular() por
+  llamadas fetch() a su servidor o broker (por ejemplo, una API que reciba
+  los datos de un ESP32 por MQTT/HTTP) y guarde los resultados en S.
+  Las pantallas se actualizan solas porque leen siempre de S.
+-->
+<style>
+:root{
+  --bg:#F2F6F8; --panel:#FFFFFF; --ink:#10243E; --muted:#5B6B7F; --line:#D8E1E8;
+  --infra:#5B52C9; --patri:#C2562F; --agua:#0E8FA0;
+  --ok:#1E8E5A; --warn:#9A6B00; --bad:#C23232;
+  --ok-soft:#DDF3E8; --warn-soft:#FBF0D0; --bad-soft:#FBE0E0;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#0B1A2E; --panel:#122642; --ink:#E6EDF5; --muted:#9FB0C3; --line:#24405F;
+    --infra:#A9A3F0; --patri:#F0997B; --agua:#5DCAA5;
+    --ok:#4CD08C; --warn:#F0B73A; --bad:#FF8A8A;
+    --ok-soft:#10382A; --warn-soft:#42340A; --bad-soft:#4A1C1C;
+  }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,"Segoe UI",Roboto,sans-serif}
+h1,h2,h3{font-family:Georgia,"Times New Roman",serif;font-weight:700;margin:0}
+h2{font-size:30px}
+h3{font-size:18px;margin-bottom:8px}
+p{margin:0}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid var(--agua);outline-offset:2px}
+
+.app{display:grid;grid-template-columns:270px minmax(0,1fr);min-height:100vh}
+.side{background:var(--panel);border-right:1px solid var(--line);padding:20px 14px;position:sticky;top:0;height:100vh;overflow:auto}
+main{padding:28px clamp(16px,3vw,40px) 60px;max-width:1100px}
+@media(max-width:820px){
+  .app{grid-template-columns:1fr}
+  .side{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line)}
+}
+
+.brand{display:flex;align-items:center;gap:10px;margin:0 6px 18px}
+.brand b{display:block;font:700 20px Georgia,serif;line-height:1.1}
+.brand span{color:var(--muted);font-size:14px}
+.grupo{margin:18px 6px 6px;font-size:13px;font-weight:600;color:var(--muted);display:flex;align-items:center;gap:8px}
+.punto{width:10px;height:10px;border-radius:50%;display:inline-block;flex:none}
+.punto.infra{background:var(--infra)} .punto.patri{background:var(--patri)} .punto.agua{background:var(--agua)}
+.nav{display:block;width:100%;text-align:left;background:none;border:0;border-radius:8px;padding:8px 10px}
+.nav:hover{background:var(--bg)}
+.nav[aria-current="page"]{background:var(--ink);color:var(--bg)}
+.pie{margin:22px 6px 0;font-size:13px;color:var(--muted)}
+
+.mhead{margin-bottom:20px}
+.mhead p{color:var(--muted);margin-top:4px;max-width:70ch}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
+.split{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px;align-items:start}
+@media(max-width:820px){.split{grid-template-columns:1fr}}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:14px}
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px;margin-bottom:14px}
+.ctl label{display:flex;flex-direction:column;gap:6px}
+input[type=range]{width:100%;accent-color:var(--agua)}
+.chk{display:flex;gap:8px;align-items:center}
+
+.btn{border:1px solid var(--line);background:var(--panel);padding:8px 14px;border-radius:8px}
+.btn:hover{border-color:var(--ink)}
+.btn.main{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.tabs button{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:6px 14px}
+.tabs button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+
+table{width:100%;border-collapse:collapse}
+th{text-align:left;font-size:13px;color:var(--muted);font-weight:600;padding:8px 10px;border-bottom:1px solid var(--line)}
+td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}
+tr:last-child td{border-bottom:0}
+.tablewrap{overflow-x:auto}
+table.kv td:first-child{color:var(--muted);width:55%}
+
+.badge{display:inline-block;padding:1px 10px;border-radius:999px;font-size:13px;font-weight:600}
+.badge.ok{background:var(--ok-soft);color:var(--ok)}
+.badge.warn{background:var(--warn-soft);color:var(--warn)}
+.badge.bad{background:var(--bad-soft);color:var(--bad)}
+.bar{position:relative;height:10px;background:var(--line);border-radius:6px;overflow:visible;min-width:90px}
+.bar i{display:block;height:100%;border-radius:6px}
+.bar i.ok{background:var(--ok)} .bar i.warn{background:var(--warn)} .bar i.bad{background:var(--bad)}
+.bar u{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--ink);text-decoration:none}
+.sig{display:inline-flex;gap:2px;align-items:flex-end;height:16px}
+.sig i{width:5px;background:var(--line);border-radius:1px}
+.sig i:nth-child(1){height:5px} .sig i:nth-child(2){height:8px} .sig i:nth-child(3){height:12px} .sig i:nth-child(4){height:16px}
+.sig i.on{background:var(--ink)}
+.spark{vertical-align:middle}
+.mapa{width:100%;background:var(--panel);border:1px solid var(--line);border-radius:12px}
+.aviso{border-radius:12px;padding:14px 16px;margin-bottom:14px;font-weight:600}
+.aviso.ok{background:var(--ok-soft);color:var(--ok)}
+.aviso.warn{background:var(--warn-soft);color:var(--warn)}
+.aviso.bad{background:var(--bad-soft);color:var(--bad)}
+.mini{color:var(--muted);font-size:14px;margin-top:10px}
+.big{font:700 28px Georgia,serif}
+
+.hero{display:flex;align-items:center;gap:22px;margin-bottom:26px;flex-wrap:wrap}
+.hero p{color:var(--muted);max-width:60ch;margin-top:6px}
+.tile{display:flex;flex-direction:column;align-items:flex-start;gap:6px;text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+.tile:hover{border-color:var(--ink)}
+.tile b{display:flex;align-items:center;gap:8px}
+.tile span.t{color:var(--muted);font-size:14px}
+.cat-t{margin:22px 0 10px;display:flex;align-items:center;gap:8px;font-size:16px}
+.alog{list-style:none;margin:0;padding:0}
+.alog li{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.alog li:last-child{border-bottom:0}
+.alog time{color:var(--muted);font-size:13px;min-width:78px}
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="side" id="menu" aria-label="Módulos"></nav>
+  <main id="vista" tabindex="-1"></main>
+</div>
+
+<script>
+/* =====================================================================
+   0. UTILIDADES (funciones pequeñas que usamos en todo el código)
+   ===================================================================== */
+const $  = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const rnd   = (a, b) => a + Math.random() * (b - a);
+const walk  = (v, paso, a, b) => clamp(v + rnd(-paso, paso), a, b);   // cambio aleatorio pequeño
+const avg   = a => a.reduce((x, y) => x + y, 0) / a.length;
+const fmt   = (v, d = 0) => Number(v).toFixed(d);
+const hist  = (a, v) => { a.push(v); if (a.length > 20) a.shift(); };
+// Nivel: mientras MÁS ALTO el valor, peor. Devuelve 'ok', 'warn' o 'bad'.
+const lvl   = (v, warn, bad) => v >= bad ? 'bad' : v >= warn ? 'warn' : 'ok';
+const PEOR  = (...ls) => ls.includes('bad') ? 'bad' : ls.includes('warn') ? 'warn' : 'ok';
+const ETQ   = { ok: 'Normal', warn: 'Atención', bad: 'Alerta' };
+const badge = l => `<span class="badge ${l}">${ETQ[l]}</span>`;
+const barra = (pct, nivel) => `<div class="bar"><i class="${nivel}" style="width:${clamp(pct, 0, 100)}%"></i></div>`;
+const cab   = (t, d) => `<header class="mhead"><h2>${t}</h2><p>${d}</p></header>`;
+
+// Mini gráfica de línea (SVG) para mostrar la historia de una lectura
+function spark(vals, color = 'var(--agua)', w = 110, h = 30) {
+  const mn = Math.min(...vals), mx = Math.max(...vals), rg = (mx - mn) || 1;
+  const pts = vals.map((v, i) => `${(i / (vals.length - 1)) * w},${h - 3 - ((v - mn) / rg) * (h - 6)}`).join(' ');
+  return `<svg class="spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><polyline fill="none" stroke="${color}" stroke-width="2" points="${pts}"/></svg>`;
+}
+// Color de mapa de calor: de turquesa (bajo) a rojo (alto)
+const color = (v, mn, mx) => `hsl(${180 - 170 * clamp((v - mn) / (mx - mn), 0, 1)} 65% 62%)`;
+
+// Logo: el mandala de las 10 ideas (3 colores = 3 categorías)
+function mandala(px) {
+  const col = i => i < 4 ? 'var(--infra)' : i < 7 ? 'var(--patri)' : 'var(--agua)';
+  const petalos = Array.from({ length: 10 }, (_, i) =>
+    `<ellipse cx="0" cy="-27" rx="8" ry="17" transform="rotate(${i * 36})" fill="${col(i)}" opacity=".85"/>`).join('');
+  return `<svg width="${px}" height="${px}" viewBox="-50 -50 100 100" role="img" aria-label="Mandala de 10 ideas">${petalos}<circle r="10" fill="var(--panel)" stroke="var(--ink)" stroke-width="1.5"/></svg>`;
+}
+
+/* =====================================================================
+   1. DATOS: todo lo que la app "sabe". Aquí se guardan las lecturas.
+   Las zonas, nombres y valores son SIMULADOS (de ejemplo).
+   ===================================================================== */
+const CAT = { infra: 'Infraestructura urbana', patri: 'Patrimonio y turismo', agua: 'Mar y agua' };
+const ZONAS = [
+  // f: cuánta lluvia recibe; vuln: vulnerabilidad de ejemplo a inundación; nb/nn: ruido base y extra nocturno
+  { n: 'Centro Histórico', f: 1.0, vuln: 0.55, nb: 58, nn: 14 },
+  { n: 'Getsemaní',        f: 1.1, vuln: 0.60, nb: 56, nn: 16 },
+  { n: 'Bocagrande',       f: 0.9, vuln: 0.50, nb: 60, nn: 8  },
+  { n: 'Manga',            f: 1.0, vuln: 0.65, nb: 55, nn: 6  },
+  { n: 'El Bosque',        f: 1.2, vuln: 0.75, nb: 62, nn: 3  },
+  { n: 'La Boquilla',      f: 0.8, vuln: 0.45, nb: 52, nn: 10 }
+].map(z => ({ ...z, lluvia: 0, trafico: rnd(20, 80), ruido: z.nb, calor: rnd(29, 35), hR: Array(12).fill(z.nb) }));
+
+const S = {
+  alertas: [],
+  hora: new Date().getHours(),
+  noche: false,
+  crucero: false,
+  clima: { lluvia: 8, marea: 0.35 },                 // controles de la idea 8
+  zonas: ZONAS,
+  postes: ['Centro Histórico', 'Getsemaní', 'Bocagrande', 'Manga', 'El Bosque', 'La Boquilla']
+    .map((z, i) => ({ id: 'P-0' + (i + 1), zona: z, wifi: Math.round(rnd(5, 40)), aqi: Math.round(rnd(25, 80)), sos: false })),
+  paraderos: ['Av. Pedro de Heredia', 'Bocagrande', 'Centro', 'Getsemaní', 'Manga']
+    .map(n => ({ n, temp: rnd(30, 35), bat: rnd(50, 95), min: rnd(2, 14) })),
+  gws: ['Centro', 'Bocagrande', 'Manga'],
+  nodos: Array.from({ length: 12 }, (_, i) => ({ id: 'N-' + String(i + 1).padStart(2, '0'), gw: i % 3, rssi: Math.round(rnd(-105, -70)), bat: rnd(40, 100), on: true })),
+  muralla: ['Sector Torre del Reloj', 'Sector Santo Domingo', 'Sector San Diego', 'Sector Getsemaní', 'Sector Santa Clara']
+    .map(n => ({ n, hum: rnd(55, 72), vib: rnd(0.4, 1.5), hH: Array(14).fill(60), hV: Array(14).fill(1), al: false })),
+  sitios: [['Plaza de la Aduana', 400], ['Torre del Reloj', 250], ['Plaza Santo Domingo', 300],
+           ['Plaza de los Coches', 200], ['Calle del Arsenal', 180], ['Plaza San Pedro Claver', 220]]
+    .map(([n, cap]) => ({ n, cap, ocu: rnd(25, 65) })),
+  boyas: ['Bocagrande', 'Bahía interior', 'Tierrabomba']
+    .map(n => ({ n, ph: rnd(8.0, 8.2), turb: rnd(3, 9), temp: rnd(28, 30), o2: rnd(6, 7), hT: Array(14).fill(6), al: false })),
+  botes: ['Pescador 1', 'Pescador 2', 'Pescador 3', 'Lancha 1', 'Lancha 2', 'Lancha 3']
+    .map((id, i) => { const hx = 40 + (i % 3) * 25, hy = 25 + Math.floor(i / 3) * 45;   // hx, hy: zona de origen
+      return { id, hx, hy, x: hx, y: hy, sos: false }; })
+};
+S.muralla.forEach(t => { t.hH = t.hH.map(() => t.hum + rnd(-3, 3)); t.hV = t.hV.map(() => t.vib + rnd(-0.3, 0.3)); });
+S.boyas.forEach(b => { b.hT = b.hT.map(() => b.turb + rnd(-1, 1)); });
+
+// Riesgo de inundación (0 a 1): mezcla de lluvia, marea y vulnerabilidad de la zona
+const riesgo  = z => clamp(z.vuln * (S.clima.lluvia / 50 * 0.65 + S.clima.marea * 0.35), 0, 1);
+const nivelRiesgo = r => lvl(r, 0.35, 0.6);
+const ocupacion = s => clamp(s.ocu + (S.crucero ? 25 : 0), 0, 100);
+const estadoBoya = b => PEOR(lvl(b.turb, 15, 30), lvl(8 - b.o2, 3, 4), lvl(Math.abs(b.ph - 8.1), 0.3, 0.5));
+const estadoTramo = t => PEOR(lvl(t.hum, 70, 85), lvl(t.vib, 2, 4));
+
+function alertar(msg, nivel = 'warn') {
+  S.alertas.unshift({ t: new Date().toLocaleTimeString('es-CO'), msg, nivel });
+  S.alertas.length = Math.min(S.alertas.length, 8);
+  pintarContador();
+}
+alertar('Prototipo iniciado con datos simulados', 'ok');
+
+/* =====================================================================
+   2. SIMULACIÓN: cada 2 segundos "inventa" nuevas lecturas de sensores.
+   >>> Aquí se conectarían los sensores reales (fetch a su servidor). <<<
+   ===================================================================== */
+function calcRuido() {
+  const noche = S.hora >= 20 || S.hora <= 2;
+  S.zonas.forEach(z => {
+    z.ruido = clamp(z.nb + (noche ? z.nn : 0) + rnd(-3, 3), 35, 95);
+    hist(z.hR, z.ruido);
+  });
+}
+function simular() {
+  S.zonas.forEach(z => {
+    z.lluvia = Math.max(0, S.clima.lluvia * z.f + rnd(-0.8, 0.8));
+    z.trafico = walk(z.trafico, 6, 10, 100);
+    z.calor = walk(z.calor, 0.4, 26, 38);
+  });
+  calcRuido();
+  S.postes.forEach(p => { p.wifi = Math.round(walk(p.wifi, 6, 0, 80)); p.aqi = Math.round(walk(p.aqi, 6, 15, 140)); });
+  S.paraderos.forEach(p => {
+    p.temp = walk(p.temp, 0.5, 28, 39); p.bat = walk(p.bat, 2, 10, 100);
+    p.min -= 0.4; if (p.min < 0.5) p.min = rnd(4, 15);
+  });
+  S.nodos.forEach(n => { if (n.on) { n.rssi = Math.round(walk(n.rssi, 4, -120, -60)); n.bat = walk(n.bat, 0.3, 5, 100); } });
+  S.muralla.forEach(t => {
+    t.hum = walk(t.hum, 2, 40, 95);
+    t.vib = t.vib > 3 ? t.vib * 0.6 : walk(t.vib, 0.3, 0.2, 2.5);
+    hist(t.hH, t.hum); hist(t.hV, t.vib);
+    const e = estadoTramo(t);
+    if (e === 'bad' && !t.al) { t.al = true; alertar(`Muralla (${t.n}): lectura crítica`, 'bad'); }
+    if (e === 'ok') t.al = false;
+  });
+  S.sitios.forEach(s => { s.ocu = walk(s.ocu, 5, 10, 100); });
+  S.boyas.forEach(b => {
+    b.ph = walk(b.ph, 0.03, 7.6, 8.5); b.turb = clamp(b.turb > 15 ? b.turb * 0.9 : walk(b.turb, 1.5, 2, 14), 2, 60);
+    b.temp = walk(b.temp, 0.1, 27, 31); b.o2 = clamp(b.o2 < 5 ? b.o2 + 0.2 : walk(b.o2, 0.15, 5, 8), 3, 8);
+    hist(b.hT, b.turb);
+    const e = estadoBoya(b);
+    if (e === 'bad' && !b.al) { b.al = true; alertar(`Boya ${b.n}: calidad del agua en alerta`, 'bad'); }
+    if (e === 'ok') b.al = false;
+  });
+  S.botes.forEach(b => { if (!b.sos) { b.x = walk(b.x, 2, b.hx - 9, b.hx + 9); b.y = walk(b.y, 2, b.hy - 9, b.hy + 9); } });
+}
+
+/* =====================================================================
+   3. MÓDULOS: una pantalla por idea.
+   Cada módulo tiene:  resumen() -> texto para el inicio
+                       montar(r) -> dibuja la pantalla y devuelve una
+                                    función que la actualiza cada tick
+   ===================================================================== */
+const MODULOS = [
+
+/* ---------- 1. Gemelo digital ---------- */
+{ id: 1, nombre: 'Gemelo digital', cat: 'infra',
+  resumen() { const m = avg(S.zonas.map(z => z.lluvia)); return { txt: `Lluvia media ${fmt(m, 1)} mm/h en ${S.zonas.length} zonas`, nivel: lvl(m, 15, 30) }; },
+  montar(r) {
+    const NOMBRE = { lluvia: 'Lluvia (mm/h)', trafico: 'Tráfico (%)', ruido: 'Ruido (dB)', calor: 'Temperatura (°C)' };
+    const RANGO  = { lluvia: [0, 40], trafico: [0, 100], ruido: [45, 90], calor: [26, 38] };
+    let capa = 'lluvia', sel = 0;
+    r.innerHTML = cab('Gemelo digital', 'Réplica de la ciudad con datos en vivo. Elija una capa y toque una zona. El mapa es esquemático, no geográfico.') +
+      `<div class="tabs" id="capas">${Object.keys(NOMBRE).map(c => `<button data-c="${c}" class="${c === capa ? 'on' : ''}">${NOMBRE[c]}</button>`).join('')}</div>
+       <div class="split"><svg id="mapa" class="mapa" viewBox="0 0 360 240" role="img" aria-label="Mapa esquemático por zonas"></svg><div class="card" id="det"></div></div>`;
+    $('#capas', r).onclick = e => {
+      const b = e.target.closest('button'); if (!b) return;
+      capa = b.dataset.c; $$('#capas button', r).forEach(x => x.classList.toggle('on', x === b)); act();
+    };
+    $('#mapa', r).onclick = e => { const g = e.target.closest('[data-i]'); if (g) { sel = +g.dataset.i; act(); } };
+    function act() {
+      const [mn, mx] = RANGO[capa];
+      $('#mapa', r).innerHTML = S.zonas.map((z, i) => {
+        const x = 10 + (i % 3) * 115, y = 10 + Math.floor(i / 3) * 115, v = z[capa];
+        return `<g data-i="${i}" style="cursor:pointer"><rect x="${x}" y="${y}" width="105" height="105" rx="10" fill="${color(v, mn, mx)}" stroke="${i === sel ? 'var(--ink)' : 'transparent'}" stroke-width="3"/>
+          <text x="${x + 52}" y="${y + 46}" text-anchor="middle" font-size="10" font-weight="600" fill="#10243E">${z.n}</text>
+          <text x="${x + 52}" y="${y + 76}" text-anchor="middle" font-size="22" fill="#10243E">${fmt(v, capa === 'lluvia' ? 1 : 0)}</text></g>`;
+      }).join('');
+      const z = S.zonas[sel], rk = riesgo(z);
+      $('#det', r).innerHTML = `<h3>${z.n}</h3><table class="kv">
+        <tr><td>Lluvia</td><td>${fmt(z.lluvia, 1)} mm/h</td></tr><tr><td>Tráfico</td><td>${fmt(z.trafico)} %</td></tr>
+        <tr><td>Ruido</td><td>${fmt(z.ruido)} dB</td></tr><tr><td>Temperatura</td><td>${fmt(z.calor)} °C</td></tr>
+        <tr><td>Riesgo de inundación</td><td>${fmt(rk * 100)} % ${badge(nivelRiesgo(rk))}</td></tr></table>`;
+    }
+    act(); return act;
+  } },
+
+/* ---------- 2. Postes multiuso ---------- */
+{ id: 2, nombre: 'Postes multiuso', cat: 'infra',
+  resumen() { const n = S.postes.filter(p => p.sos).length; return { txt: n ? `${n} botón(es) SOS activo(s)` : `${S.postes.length} postes sin emergencias`, nivel: n ? 'bad' : 'ok' }; },
+  montar(r) {
+    r.innerHTML = cab('Postes multiuso', 'Cada poste da luz, ofrece Wi-Fi, mide la calidad del aire y tiene un botón SOS.') +
+      `<div class="row"><label class="chk"><input type="checkbox" id="noche"> Es de noche</label><button class="btn" id="sos">Simular SOS</button></div>
+       <div class="card tablewrap"><table><thead><tr><th>Poste</th><th>Zona</th><th>Luz</th><th>Wi-Fi</th><th>Aire (AQI)</th><th>SOS</th></tr></thead><tbody id="tb"></tbody></table></div>`;
+    const ch = $('#noche', r); ch.checked = S.noche; ch.onchange = () => { S.noche = ch.checked; act(); };
+    $('#sos', r).onclick = () => {
+      const p = S.postes[Math.floor(rnd(0, S.postes.length))]; p.sos = true;
+      alertar(`SOS en ${p.id} (${p.zona})`, 'bad'); act();
+    };
+    $('#tb', r).onclick = e => { const b = e.target.closest('[data-a]'); if (b) { S.postes.find(p => p.id === b.dataset.a).sos = false; act(); } };
+    function act() {
+      $('#tb', r).innerHTML = S.postes.map(p => `<tr><td>${p.id}</td><td>${p.zona}</td><td>${S.noche ? 'Encendida' : 'Apagada'}</td>
+        <td>${p.wifi} usuarios</td><td>${p.aqi} ${badge(lvl(p.aqi, 51, 101))}</td>
+        <td>${p.sos ? `${badge('bad')} <button class="btn" data-a="${p.id}">Atender</button>` : '—'}</td></tr>`).join('');
+    }
+    act(); return act;
+  } },
+
+/* ---------- 3. Paraderos solares ---------- */
+{ id: 3, nombre: 'Paraderos solares', cat: 'infra',
+  resumen() { const n = S.paraderos.filter(p => p.temp >= 34).length; return { txt: n ? `${n} paradero(s) muy calientes` : 'Temperaturas normales', nivel: n ? 'warn' : 'ok' }; },
+  montar(r) {
+    r.innerHTML = cab('Paraderos solares', 'Cada paradero mide la temperatura, carga con energía solar y avisa cuándo llega el próximo bus.') +
+      `<div class="card tablewrap"><table><thead><tr><th>Paradero</th><th>Temperatura</th><th>Batería solar</th><th>Próximo bus</th><th>Acción</th></tr></thead><tbody id="tb"></tbody></table></div>`;
+    $('#tb', r).onclick = e => { const b = e.target.closest('[data-i]'); if (b) { S.paraderos[+b.dataset.i].temp -= 3; act(); } };
+    function act() {
+      $('#tb', r).innerHTML = S.paraderos.map((p, i) => `<tr><td>${p.n}</td>
+        <td>${fmt(p.temp, 1)} °C ${badge(lvl(p.temp, 34, 37))}</td>
+        <td>${barra(p.bat, lvl(100 - p.bat, 70, 85))}<small>${fmt(p.bat)} %</small></td>
+        <td>${Math.max(1, Math.round(p.min))} min</td>
+        <td>${p.temp >= 34 ? `<button class="btn" data-i="${i}">Activar ventilación</button>` : '—'}</td></tr>`).join('');
+    }
+    act(); return act;
+  } },
+
+/* ---------- 4. Red IoT barrial ---------- */
+{ id: 4, nombre: 'Red IoT barrial', cat: 'infra',
+  resumen() { const on = S.nodos.filter(n => n.on).length; return { txt: `${on} de ${S.nodos.length} nodos en línea`, nivel: on === S.nodos.length ? 'ok' : on > 9 ? 'warn' : 'bad' }; },
+  montar(r) {
+    r.innerHTML = cab('Red IoT barrial', 'Nodos de bajo consumo que envían sus datos a través de gateways LoRaWAN. Aquí se ve la salud de la red.') +
+      `<div class="row"><button class="btn" id="falla">Simular falla de nodo</button><button class="btn" id="reset">Restablecer todo</button></div>
+       <div class="grid" id="gws" style="margin-bottom:14px"></div>
+       <div class="card tablewrap"><table><thead><tr><th>Nodo</th><th>Gateway</th><th>Señal</th><th>Batería</th><th>Estado</th></tr></thead><tbody id="tb"></tbody></table></div>`;
+    $('#falla', r).onclick = () => {
+      const vivos = S.nodos.filter(n => n.on); if (!vivos.length) return;
+      const n = vivos[Math.floor(rnd(0, vivos.length))]; n.on = false; alertar(`Nodo ${n.id} sin señal (gateway ${S.gws[n.gw]})`, 'warn'); act();
+    };
+    $('#reset', r).onclick = () => { S.nodos.forEach(n => n.on = true); act(); };
+    function act() {
+      $('#gws', r).innerHTML = S.gws.map((g, i) => {
+        const t = S.nodos.filter(n => n.gw === i), on = t.filter(n => n.on).length;
+        return `<div class="card"><h3>Gateway ${g}</h3><p class="big">${on}/${t.length}</p><p class="mini">nodos en línea</p></div>`;
+      }).join('');
+      $('#tb', r).innerHTML = S.nodos.map(n => {
+        const q = clamp(Math.round((n.rssi + 120) / 10), 1, 4);
+        const señal = n.on ? `<span class="sig">${[1, 2, 3, 4].map(k => `<i class="${k <= q ? 'on' : ''}"></i>`).join('')}</span> ${n.rssi} dBm` : '—';
+        return `<tr><td>${n.id}</td><td>${S.gws[n.gw]}</td><td>${señal}</td><td>${n.on ? fmt(n.bat) + ' %' : '—'}</td><td>${n.on ? badge('ok') : badge('bad')}</td></tr>`;
+      }).join('');
+    }
+    act(); return act;
+  } },
+
+/* ---------- 5. Muralla sensorizada ---------- */
+{ id: 5, nombre: 'Muralla sensorizada', cat: 'patri',
+  resumen() { const p = PEOR(...S.muralla.map(estadoTramo)); return { txt: p === 'ok' ? 'Los 5 tramos están estables' : 'Hay tramos que requieren revisión', nivel: p }; },
+  montar(r) {
+    r.innerHTML = cab('Muralla sensorizada', 'Sensores de humedad y vibración vigilan los tramos del patrimonio. Los umbrales son de ejemplo.') +
+      `<div class="row"><button class="btn" id="bus">Simular paso de vehículo pesado</button></div>
+       <div class="card tablewrap"><table><thead><tr><th>Tramo</th><th>Humedad</th><th>Vibración</th><th>Estado</th></tr></thead><tbody id="tb"></tbody></table></div>`;
+    $('#bus', r).onclick = () => { S.muralla[Math.floor(rnd(0, S.muralla.length))].vib = 5; act(); };
+    function act() {
+      $('#tb', r).innerHTML = S.muralla.map(t => `<tr><td>${t.n}</td>
+        <td>${fmt(t.hum)} % ${spark(t.hH)}</td><td>${fmt(t.vib, 1)} mm/s ${spark(t.hV, 'var(--patri)')}</td><td>${badge(estadoTramo(t))}</td></tr>`).join('');
+    }
+    act(); return act;
+  } },
+
+/* ---------- 6. Flujo de turistas ---------- */
+{ id: 6, nombre: 'Flujo de turistas', cat: 'patri',
+  resumen() { const m = S.sitios.reduce((a, s) => ocupacion(s) > ocupacion(a) ? s : a); return { txt: `${m.n}: ${fmt(ocupacion(m))} % de ocupación`, nivel: lvl(ocupacion(m), 60, 80) }; },
+  montar(r) {
+    r.innerHTML = cab('Flujo de turistas', 'Mapa de calor de los sitios del Centro Histórico y ruta sugerida para evitar aglomeraciones.') +
+      `<div class="row"><label class="chk"><input type="checkbox" id="cru"> Llegada de crucero (+25 %)</label></div>
+       <div class="split"><div class="card" id="lista"></div><div class="card" id="reco"></div></div>`;
+    const c = $('#cru', r); c.checked = S.crucero; c.onchange = () => { S.crucero = c.checked; act(); };
+    function act() {
+      $('#lista', r).innerHTML = S.sitios.map(s => {
+        const o = ocupacion(s), l = lvl(o, 60, 80);
+        return `<div style="margin-bottom:14px"><div style="display:flex;justify-content:space-between"><b>${s.n}</b><span>${fmt(o * s.cap / 100)} / ${s.cap} personas</span></div>${barra(o, l)}</div>`;
+      }).join('');
+      const orden = [...S.sitios].sort((a, b) => ocupacion(a) - ocupacion(b));
+      $('#reco', r).innerHTML = `<h3>Ruta sugerida</h3><p>Empiece por <b>${orden[0].n}</b> (${fmt(ocupacion(orden[0]))} %), siga a <b>${orden[1].n}</b> y deje para después <b>${orden[orden.length - 1].n}</b>, que está más llena (${fmt(ocupacion(orden[orden.length - 1]))} %).</p>
+        <p class="mini">La app calcula la ruta ordenando los sitios del menos al más ocupado.</p>`;
+    }
+    act(); return act;
+  } },
+
+/* ---------- 7. Mapa de ruido ---------- */
+{ id: 7, nombre: 'Mapa de ruido', cat: 'patri',
+  resumen() { const m = S.zonas.reduce((a, z) => z.ruido > a.ruido ? z : a); return { txt: `${m.n}: ${fmt(m.ruido)} dB`, nivel: lvl(m.ruido, 65, 75) }; },
+  montar(r) {
+    r.innerHTML = cab('Mapa de ruido', 'Nivel de sonido por zona según la hora. La marca vertical indica un umbral de ejemplo de 65 dB.') +
+      `<div class="row"><label style="flex:1;min-width:240px">Hora del día: <b id="hv"></b><input type="range" id="hora" min="0" max="23"></label></div>
+       <div class="card" id="lista"></div>`;
+    const h = $('#hora', r); h.value = S.hora;
+    h.oninput = () => { S.hora = +h.value; calcRuido(); act(); };
+    function act() {
+      $('#hv', r).textContent = String(S.hora).padStart(2, '0') + ':00';
+      $('#lista', r).innerHTML = S.zonas.map(z => {
+        const l = lvl(z.ruido, 65, 75);
+        return `<div style="display:grid;grid-template-columns:150px 1fr 120px;gap:12px;align-items:center;margin-bottom:14px">
+          <b>${z.n}</b><div class="bar"><i class="${l}" style="width:${clamp((z.ruido - 30) / 65 * 100, 0, 100)}%"></i><u style="left:${(65 - 30) / 65 * 100}%"></u></div>
+          <span>${fmt(z.ruido)} dB ${spark(z.hR, 'var(--patri)', 50, 20)}</span></div>`;
+      }).join('');
+    }
+    act(); return act;
+  } },
+
+/* ---------- 8. Alerta mar y lluvia ---------- */
+{ id: 8, nombre: 'Alerta mar y lluvia', cat: 'agua',
+  resumen() { const m = Math.max(...S.zonas.map(riesgo)); return { txt: `Riesgo máximo de inundación: ${fmt(m * 100)} %`, nivel: nivelRiesgo(m) }; },
+  montar(r) {
+    r.innerHTML = cab('Alerta mar y lluvia', 'Mueva los controles para simular una tormenta y vea el riesgo de inundación por zona. La vulnerabilidad de cada zona es un dato de ejemplo.') +
+      `<div class="card ctl"><label><span>Lluvia: <b id="lv"></b> mm/h</span><input type="range" id="ll" min="0" max="60"></label>
+        <label><span>Nivel de marea: <b id="mv"></b> %</span><input type="range" id="ma" min="0" max="100"></label></div>
+       <div class="aviso" id="aviso"></div><div class="grid" id="zs" style="margin-bottom:14px"></div>
+       <button class="btn main" id="env">Enviar alerta a la comunidad (simulada)</button>`;
+    const ll = $('#ll', r), ma = $('#ma', r);
+    ll.value = S.clima.lluvia; ma.value = S.clima.marea * 100;
+    ll.oninput = () => { S.clima.lluvia = +ll.value; simular(); act(); };
+    ma.oninput = () => { S.clima.marea = ma.value / 100; act(); };
+    const MSG = { ok: 'Sin riesgo relevante por ahora.', warn: 'Alerta naranja: vigile canales y pasos bajos.', bad: 'Alerta roja: evite las calles bajas y no cruce zonas inundadas.' };
+    let nivel = 'ok';
+    $('#env', r).onclick = () => { alertar('Comunidad: ' + MSG[nivel], nivel); act(); };
+    function act() {
+      $('#lv', r).textContent = fmt(S.clima.lluvia); $('#mv', r).textContent = fmt(S.clima.marea * 100);
+      nivel = PEOR(...S.zonas.map(z => nivelRiesgo(riesgo(z))));
+      $('#aviso', r).className = 'aviso ' + nivel; $('#aviso', r).textContent = MSG[nivel];
+      $('#zs', r).innerHTML = S.zonas.map(z => { const k = riesgo(z), l = nivelRiesgo(k);
+        return `<div class="card"><h3>${z.n}</h3><p class="big">${fmt(k * 100)} %</p>${barra(k * 100, l)}<p class="mini">${badge(l)}</p></div>`; }).join('');
+    }
+    act(); return act;
+  } },
+
+/* ---------- 9. Boyas de la bahía ---------- */
+{ id: 9, nombre: 'Boyas de la bahía', cat: 'agua',
+  resumen() { const p = PEOR(...S.boyas.map(estadoBoya)); return { txt: p === 'ok' ? 'Calidad del agua estable en las 3 boyas' : 'Hay boyas con lecturas fuera de rango', nivel: p }; },
+  montar(r) {
+    r.innerHTML = cab('Boyas de la bahía', 'Cada boya mide pH, turbidez, temperatura y oxígeno del agua en tiempo real. Los umbrales son de ejemplo.') +
+      `<div class="row"><button class="btn" id="cont">Simular vertimiento contaminante</button></div><div class="grid" id="bs"></div>`;
+    $('#cont', r).onclick = () => { const b = S.boyas[Math.floor(rnd(0, S.boyas.length))]; b.turb += 28; b.o2 -= 2; act(); };
+    function act() {
+      $('#bs', r).innerHTML = S.boyas.map(b => `<div class="card"><h3>Boya ${b.n}</h3><p>${badge(estadoBoya(b))}</p>
+        <table class="kv"><tr><td>pH</td><td>${fmt(b.ph, 2)}</td></tr><tr><td>Turbidez</td><td>${fmt(b.turb, 1)} NTU</td></tr>
+        <tr><td>Temperatura</td><td>${fmt(b.temp, 1)} °C</td></tr><tr><td>Oxígeno</td><td>${fmt(b.o2, 1)} mg/L</td></tr></table>
+        <p class="mini">Turbidez reciente ${spark(b.hT)}</p></div>`).join('');
+    }
+    act(); return act;
+  } },
+
+/* ---------- 10. Baliza SOS marina ---------- */
+{ id: 10, nombre: 'Baliza SOS marina', cat: 'agua',
+  resumen() { const n = S.botes.filter(b => b.sos).length; return { txt: n ? `${n} embarcación(es) en emergencia` : `${S.botes.length} embarcaciones monitoreadas`, nivel: n ? 'bad' : 'ok' }; },
+  montar(r) {
+    r.innerHTML = cab('Baliza SOS marina', 'Cada embarcación lleva una baliza con GPS y botón de emergencia. Las posiciones son simuladas cerca de la bahía.') +
+      `<div class="split"><svg id="mar" class="mapa" viewBox="0 0 360 240" role="img" aria-label="Mapa esquemático del mar con embarcaciones"></svg>
+       <div class="card tablewrap"><table><thead><tr><th>Embarcación</th><th>Posición</th><th></th></tr></thead><tbody id="tb"></tbody></table></div></div>`;
+    $('#tb', r).onclick = e => {
+      const b = e.target.closest('[data-id]'); if (!b) return;
+      const bote = S.botes.find(x => x.id === b.dataset.id); bote.sos = !bote.sos;
+      if (bote.sos) alertar(`SOS de ${bote.id}: ${pos(bote)}`, 'bad'); act();
+    };
+    const pos = b => `${fmt(10.43 - b.y / 100 * 0.08, 4)}, ${fmt(-75.58 + b.x / 100 * 0.10, 4)}`;   // coordenadas simuladas
+    function act() {
+      $('#mar', r).innerHTML = `<rect width="360" height="240" fill="#BFE6EE" opacity=".35"/><path d="M0 0H70C95 40 60 70 85 110C105 150 70 190 90 240H0Z" fill="#C9B79A"/>
+        <text x="14" y="125" font-size="12" fill="#10243E">Costa</text>` +
+        S.botes.map(b => { const x = 60 + b.x * 2.8, y = 10 + b.y * 2.2;
+          return `<circle cx="${x}" cy="${y}" r="${b.sos ? 9 : 6}" fill="${b.sos ? '#D13B3B' : '#10243E'}" stroke="#fff" stroke-width="2"/><text x="${x + 10}" y="${y + 4}" font-size="11" fill="#10243E">${b.id}</text>`; }).join('');
+      $('#tb', r).innerHTML = S.botes.map(b => `<tr><td>${b.id}</td><td>${pos(b)}</td>
+        <td><button class="btn ${b.sos ? 'main' : ''}" data-id="${b.id}">${b.sos ? 'Cancelar SOS' : 'Emergencia'}</button></td></tr>`).join('');
+    }
+    act(); return act;
+  } }
+];
+
+/* =====================================================================
+   4. NAVEGACIÓN, INICIO Y RELOJ
+   ===================================================================== */
+function montarMenu() {
+  let h = `<div class="brand">${mandala(44)}<div><b>Smart City</b><span>Cartagena</span></div></div>
+    <button class="nav" data-id="0">Inicio</button>`;
+  Object.keys(CAT).forEach(c => {
+    h += `<div class="grupo"><span class="punto ${c}"></span>${CAT[c]}</div>` +
+      MODULOS.filter(m => m.cat === c).map(m => `<button class="nav" data-id="${m.id}">${m.id}. ${m.nombre}</button>`).join('');
+  });
+  h += `<p class="pie">Alertas guardadas: <b id="nAl">0</b><br>Datos simulados. Prototipo de clase.</p>`;
+  $('#menu').innerHTML = h;
+  $('#menu').onclick = e => { const b = e.target.closest('[data-id]'); if (b) location.hash = b.dataset.id; };
+}
+function pintarContador() { const e = $('#nAl'); if (e) e.textContent = S.alertas.length; }
+
+function montarInicio(r) {
+  r.innerHTML = `<div class="hero">${mandala(120)}<div><h2>Centro de control</h2>
+    <p>Las 10 ideas del proyecto en una sola pantalla. Toque un módulo para abrirlo. Todos los datos son simulados y cambian cada 2 segundos.</p></div></div>
+    <div id="tiles"></div><h3 style="margin-top:26px">Alertas recientes</h3><div class="card" id="alog"></div>
+    <div class="row" style="margin-top:12px"><button class="btn" id="limpiar">Limpiar alertas</button></div>`;
+  $('#tiles', r).onclick = e => { const b = e.target.closest('[data-id]'); if (b) location.hash = b.dataset.id; };
+  $('#limpiar', r).onclick = () => { S.alertas.length = 0; pintarContador(); act(); };
+  function act() {
+    $('#tiles', r).innerHTML = Object.keys(CAT).map(c =>
+      `<h3 class="cat-t"><span class="punto ${c}"></span>${CAT[c]}</h3><div class="grid">` +
+      MODULOS.filter(m => m.cat === c).map(m => { const s = m.resumen();
+        return `<button class="tile" data-id="${m.id}"><b>${m.id}. ${m.nombre}</b><span class="t">${s.txt}</span>${badge(s.nivel)}</button>`; }).join('') + '</div>').join('');
+    $('#alog', r).innerHTML = S.alertas.length
+      ? `<ul class="alog">${S.alertas.map(a => `<li><time>${a.t}</time>${badge(a.nivel)}<span>${a.msg}</span></li>`).join('')}</ul>`
+      : '<p class="mini">No hay alertas. Use los botones de simulación dentro de cada módulo para generar una.</p>';
+  }
+  act(); return act;
+}
+
+let actualizar = null;
+function ir() {
+  const id = parseInt(location.hash.slice(1)) || 0;
+  const m = MODULOS.find(x => x.id === id);
+  const r = $('#vista'); r.innerHTML = '';
+  actualizar = m ? m.montar(r) : montarInicio(r);
+  $$('#menu .nav').forEach(b => b.setAttribute('aria-current', +b.dataset.id === (m ? m.id : 0) ? 'page' : 'false'));
+  window.scrollTo(0, 0);
+}
+function tick() { simular(); if (actualizar) actualizar(); }
+
+montarMenu(); pintarContador();
+window.addEventListener('hashchange', ir);
+ir();
+setInterval(tick, 2000);   // cada 2 segundos se simulan nuevas lecturas
+</script>
+</body>
+</html>
